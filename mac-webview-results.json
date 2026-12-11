@@ -1,0 +1,310 @@
+{
+  "backend": "Production FrontendServer/chat.html with FakeRuntime/FakeTokenizer fixtures; no model loaded",
+  "engine": "Native macOS WKWebView (system WebKit), AppKit window, nonpersistent website data store",
+  "os": "Version 27.0.1 (Build 26A434)",
+  "process_terminations": 0,
+  "resize_regression": "Live 1280 -> 640 -> 1280 resize preserved the conversation, layout and field sizes",
+  "results": [
+    {
+      "measurements": {
+        "coarse": false,
+        "dark": false,
+        "fonts": {
+          "api-key": 12,
+          "effort": 13,
+          "input": 15
+        },
+        "form": {
+          "bottom": 782,
+          "height": 55,
+          "right": 1130,
+          "width": 720,
+          "x": 410,
+          "y": 727
+        },
+        "http": [
+          {
+            "path": "v1/models",
+            "status": 401
+          },
+          {
+            "path": "v1/models",
+            "status": 200
+          },
+          {
+            "path": "v1/chat/completions",
+            "status": 200
+          }
+        ],
+        "main": {
+          "bottom": 800,
+          "height": 800,
+          "right": 1280,
+          "width": 1020,
+          "x": 260,
+          "y": 0
+        },
+        "mobile": false,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "viewport": [
+          1280,
+          800
+        ]
+      },
+      "name": "desktop-light",
+      "passed": true
+    },
+    {
+      "measurements": {
+        "coarse": false,
+        "dark": true,
+        "fonts": {
+          "api-key": 12,
+          "effort": 13,
+          "input": 15
+        },
+        "form": {
+          "bottom": 750,
+          "height": 55,
+          "right": 1002,
+          "width": 720,
+          "x": 282,
+          "y": 695
+        },
+        "http": [
+          {
+            "path": "v1/models",
+            "status": 401
+          },
+          {
+            "path": "v1/models",
+            "status": 200
+          },
+          {
+            "path": "v1/chat/completions",
+            "status": 200
+          }
+        ],
+        "main": {
+          "bottom": 768,
+          "height": 768,
+          "right": 1024,
+          "width": 764,
+          "x": 260,
+          "y": 0
+        },
+        "mobile": false,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "viewport": [
+          1024,
+          768
+        ]
+      },
+      "name": "desktop-dark",
+      "passed": true
+    },
+    {
+      "measurements": {
+        "coarse": false,
+        "dark": false,
+        "fonts": {
+          "api-key": 12,
+          "effort": 13,
+          "input": 15
+        },
+        "form": {
+          "bottom": 582,
+          "height": 55,
+          "right": 786,
+          "width": 512,
+          "x": 274,
+          "y": 527
+        },
+        "http": [
+          {
+            "path": "v1/models",
+            "status": 401
+          },
+          {
+            "path": "v1/models",
+            "status": 200
+          },
+          {
+            "path": "v1/chat/completions",
+            "status": 200
+          }
+        ],
+        "main": {
+          "bottom": 600,
+          "height": 600,
+          "right": 800,
+          "width": 540,
+          "x": 260,
+          "y": 0
+        },
+        "mobile": false,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "viewport": [
+          800,
+          600
+        ]
+      },
+      "name": "compact-desktop",
+      "passed": true
+    },
+    {
+      "measurements": {
+        "coarse": false,
+        "dark": false,
+        "fonts": {
+          "api-key": 12,
+          "effort": 13,
+          "input": 15
+        },
+        "form": {
+          "bottom": 622,
+          "height": 55,
+          "right": 707,
+          "width": 433,
+          "x": 274,
+          "y": 567
+        },
+        "http": [
+          {
+            "path": "v1/models",
+            "status": 401
+          },
+          {
+            "path": "v1/models",
+            "status": 200
+          },
+          {
+            "path": "v1/chat/completions",
+            "status": 200
+          }
+        ],
+        "main": {
+          "bottom": 640,
+          "height": 640,
+          "right": 721,
+          "width": 461,
+          "x": 260,
+          "y": 0
+        },
+        "mobile": false,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "viewport": [
+          721,
+          640
+        ]
+      },
+      "name": "breakpoint-desktop",
+      "passed": true
+    },
+    {
+      "measurements": {
+        "coarse": false,
+        "dark": false,
+        "fonts": {
+          "api-key": 16,
+          "effort": 16,
+          "input": 16
+        },
+        "form": {
+          "bottom": 632,
+          "height": 57,
+          "right": 712,
+          "width": 704,
+          "x": 8,
+          "y": 575
+        },
+        "http": [
+          {
+            "path": "v1/models",
+            "status": 401
+          },
+          {
+            "path": "v1/models",
+            "status": 200
+          },
+          {
+            "path": "v1/chat/completions",
+            "status": 200
+          }
+        ],
+        "main": {
+          "bottom": 640,
+          "height": 640,
+          "right": 720,
+          "width": 720,
+          "x": 0,
+          "y": 0
+        },
+        "mobile": true,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "viewport": [
+          720,
+          640
+        ]
+      },
+      "name": "breakpoint-narrow",
+      "passed": true
+    },
+    {
+      "measurements": {
+        "coarse": false,
+        "dark": false,
+        "fonts": {
+          "api-key": 16,
+          "effort": 16,
+          "input": 16
+        },
+        "form": {
+          "bottom": 712,
+          "height": 57,
+          "right": 632,
+          "width": 624,
+          "x": 8,
+          "y": 655
+        },
+        "http": [
+          {
+            "path": "v1/models",
+            "status": 401
+          },
+          {
+            "path": "v1/models",
+            "status": 200
+          },
+          {
+            "path": "v1/chat/completions",
+            "status": 200
+          }
+        ],
+        "main": {
+          "bottom": 720,
+          "height": 720,
+          "right": 640,
+          "width": 640,
+          "x": 0,
+          "y": 0
+        },
+        "mobile": true,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "viewport": [
+          640,
+          720
+        ]
+      },
+      "name": "narrow-window",
+      "passed": true
+    }
+  ],
+  "source_commit": "b03daf9414510e2c13de688ff82216dc4320b317",
+  "app_regression": {
+    "command": "SDKROOT=/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk swift test --package-path app --no-parallel --filter TranscriptTests",
+    "passed": 29,
+    "skipped": 2,
+    "details": "28 TranscriptTests (including MarkdownTests) and one WebPageTests process-recovery test passed. Two optional TranscriptPictures snapshot tests were skipped because SPLASH_APP_SNAPSHOTS was not set."
+  }
+}
