@@ -1,0 +1,694 @@
+{
+  "browser": "147.0.7727.15",
+  "backend": "Production FrontendServer and chat.html with FakeRuntime/FakeTokenizer test fixtures; no model loaded",
+  "limitations": "Chromium mobile emulation and explicit safe-area overrides; not physical iOS Safari",
+  "results": [
+    {
+      "name": "portrait-to-landscape-rotation",
+      "passed": true
+    },
+    {
+      "name": "portrait",
+      "width": 390,
+      "height": 844,
+      "touch": true,
+      "insets": {
+        "top": 47,
+        "left": 0,
+        "right": 0,
+        "bottom": 34
+      },
+      "passed": true,
+      "measurements": {
+        "viewport": [
+          390,
+          844
+        ],
+        "scrollWidth": 390,
+        "coarse": true,
+        "mobile": true,
+        "fonts": {
+          "input": 16,
+          "api-key": 16,
+          "effort": 16
+        },
+        "boxes": {
+          "#form": {
+            "x": 8,
+            "y": 753,
+            "right": 382,
+            "bottom": 810,
+            "width": 374,
+            "height": 57
+          },
+          "main": {
+            "x": 0,
+            "y": 0,
+            "right": 390,
+            "bottom": 844,
+            "width": 390,
+            "height": 844
+          },
+          "#new-chat": {
+            "x": 8,
+            "y": 106,
+            "right": 251,
+            "bottom": 147.25,
+            "width": 243,
+            "height": 41.25
+          },
+          "#sidebar-open": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#menu": {
+            "x": 12,
+            "y": 56,
+            "right": 46,
+            "bottom": 90,
+            "width": 34,
+            "height": 34
+          },
+          "#mobile-new": {
+            "x": 344,
+            "y": 56,
+            "right": 378,
+            "bottom": 90,
+            "width": 34,
+            "height": 34
+          },
+          "#sidebar .brand": {
+            "x": 8,
+            "y": 59,
+            "right": 251,
+            "bottom": 97,
+            "width": 243,
+            "height": 38
+          }
+        }
+      }
+    },
+    {
+      "name": "landscape",
+      "width": 812,
+      "height": 375,
+      "touch": true,
+      "insets": {
+        "top": 0,
+        "left": 44,
+        "right": 44,
+        "bottom": 21
+      },
+      "passed": true,
+      "measurements": {
+        "viewport": [
+          812,
+          375
+        ],
+        "scrollWidth": 812,
+        "coarse": true,
+        "mobile": false,
+        "fonts": {
+          "input": 16,
+          "api-key": 16,
+          "effort": 16
+        },
+        "boxes": {
+          "#form": {
+            "x": 318,
+            "y": 297,
+            "right": 754,
+            "bottom": 354,
+            "width": 436,
+            "height": 57
+          },
+          "main": {
+            "x": 304,
+            "y": -142,
+            "right": 768,
+            "bottom": 374.984375,
+            "width": 464,
+            "height": 516.984375
+          },
+          "#new-chat": {
+            "x": 52,
+            "y": 59,
+            "right": 295,
+            "bottom": 100.25,
+            "width": 243,
+            "height": 41.25
+          },
+          "#sidebar-open": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#menu": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#mobile-new": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#sidebar .brand": {
+            "x": 52,
+            "y": 12,
+            "right": 295,
+            "bottom": 50,
+            "width": 243,
+            "height": 38
+          }
+        }
+      }
+    },
+    {
+      "name": "landscape-left",
+      "width": 844,
+      "height": 390,
+      "touch": true,
+      "insets": {
+        "top": 0,
+        "left": 44,
+        "right": 0,
+        "bottom": 21
+      },
+      "passed": true,
+      "measurements": {
+        "viewport": [
+          844,
+          390
+        ],
+        "scrollWidth": 844,
+        "coarse": true,
+        "mobile": false,
+        "fonts": {
+          "input": 16,
+          "api-key": 16,
+          "effort": 16
+        },
+        "boxes": {
+          "#form": {
+            "x": 318,
+            "y": 312,
+            "right": 830,
+            "bottom": 369,
+            "width": 512,
+            "height": 57
+          },
+          "main": {
+            "x": 304,
+            "y": -127,
+            "right": 844,
+            "bottom": 389.984375,
+            "width": 540,
+            "height": 516.984375
+          },
+          "#new-chat": {
+            "x": 52,
+            "y": 59,
+            "right": 295,
+            "bottom": 100.25,
+            "width": 243,
+            "height": 41.25
+          },
+          "#sidebar-open": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#menu": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#mobile-new": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#sidebar .brand": {
+            "x": 52,
+            "y": 12,
+            "right": 295,
+            "bottom": 50,
+            "width": 243,
+            "height": 38
+          }
+        }
+      }
+    },
+    {
+      "name": "landscape-right",
+      "width": 844,
+      "height": 390,
+      "touch": true,
+      "insets": {
+        "top": 0,
+        "left": 0,
+        "right": 44,
+        "bottom": 21
+      },
+      "passed": true,
+      "measurements": {
+        "viewport": [
+          844,
+          390
+        ],
+        "scrollWidth": 844,
+        "coarse": true,
+        "mobile": false,
+        "fonts": {
+          "input": 16,
+          "api-key": 16,
+          "effort": 16
+        },
+        "boxes": {
+          "#form": {
+            "x": 274,
+            "y": 312,
+            "right": 786,
+            "bottom": 369,
+            "width": 512,
+            "height": 57
+          },
+          "main": {
+            "x": 260,
+            "y": -127,
+            "right": 800,
+            "bottom": 389.984375,
+            "width": 540,
+            "height": 516.984375
+          },
+          "#new-chat": {
+            "x": 8,
+            "y": 59,
+            "right": 251,
+            "bottom": 100.25,
+            "width": 243,
+            "height": 41.25
+          },
+          "#sidebar-open": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#menu": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#mobile-new": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#sidebar .brand": {
+            "x": 8,
+            "y": 12,
+            "right": 251,
+            "bottom": 50,
+            "width": 243,
+            "height": 38
+          }
+        }
+      }
+    },
+    {
+      "name": "narrow-landscape",
+      "width": 667,
+      "height": 375,
+      "touch": true,
+      "insets": {
+        "top": 0,
+        "left": 44,
+        "right": 44,
+        "bottom": 21
+      },
+      "passed": true,
+      "measurements": {
+        "viewport": [
+          667,
+          375
+        ],
+        "scrollWidth": 667,
+        "coarse": true,
+        "mobile": true,
+        "fonts": {
+          "input": 16,
+          "api-key": 16,
+          "effort": 16
+        },
+        "boxes": {
+          "#form": {
+            "x": 52,
+            "y": 297,
+            "right": 615,
+            "bottom": 354,
+            "width": 563,
+            "height": 57
+          },
+          "main": {
+            "x": 44,
+            "y": -160,
+            "right": 623,
+            "bottom": 374.984375,
+            "width": 579,
+            "height": 534.984375
+          },
+          "#new-chat": {
+            "x": 52,
+            "y": 59,
+            "right": 295,
+            "bottom": 100.25,
+            "width": 243,
+            "height": 41.25
+          },
+          "#sidebar-open": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#menu": {
+            "x": 44,
+            "y": 9,
+            "right": 78,
+            "bottom": 43,
+            "width": 34,
+            "height": 34
+          },
+          "#mobile-new": {
+            "x": 589,
+            "y": 9,
+            "right": 623,
+            "bottom": 43,
+            "width": 34,
+            "height": 34
+          },
+          "#sidebar .brand": {
+            "x": 52,
+            "y": 12,
+            "right": 295,
+            "bottom": 50,
+            "width": 243,
+            "height": 38
+          }
+        }
+      }
+    },
+    {
+      "name": "small-phone",
+      "width": 320,
+      "height": 568,
+      "touch": true,
+      "insets": {
+        "top": 0,
+        "left": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "passed": true,
+      "measurements": {
+        "viewport": [
+          320,
+          568
+        ],
+        "scrollWidth": 320,
+        "coarse": true,
+        "mobile": true,
+        "fonts": {
+          "input": 16,
+          "api-key": 16,
+          "effort": 16
+        },
+        "boxes": {
+          "#form": {
+            "x": 8,
+            "y": 503,
+            "right": 312,
+            "bottom": 560,
+            "width": 304,
+            "height": 57
+          },
+          "main": {
+            "x": 0,
+            "y": -13,
+            "right": 320,
+            "bottom": 568.484375,
+            "width": 320,
+            "height": 581.484375
+          },
+          "#new-chat": {
+            "x": 8,
+            "y": 59,
+            "right": 251,
+            "bottom": 100.25,
+            "width": 243,
+            "height": 41.25
+          },
+          "#sidebar-open": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#menu": {
+            "x": 12,
+            "y": 9,
+            "right": 46,
+            "bottom": 43,
+            "width": 34,
+            "height": 34
+          },
+          "#mobile-new": {
+            "x": 274,
+            "y": 9,
+            "right": 308,
+            "bottom": 43,
+            "width": 34,
+            "height": 34
+          },
+          "#sidebar .brand": {
+            "x": 8,
+            "y": 12,
+            "right": 251,
+            "bottom": 50,
+            "width": 243,
+            "height": 38
+          }
+        }
+      }
+    },
+    {
+      "name": "tablet",
+      "width": 1024,
+      "height": 768,
+      "touch": true,
+      "insets": {
+        "top": 24,
+        "left": 0,
+        "right": 0,
+        "bottom": 20
+      },
+      "passed": true,
+      "measurements": {
+        "viewport": [
+          1024,
+          768
+        ],
+        "scrollWidth": 1024,
+        "coarse": true,
+        "mobile": false,
+        "fonts": {
+          "input": 16,
+          "api-key": 16,
+          "effort": 16
+        },
+        "boxes": {
+          "#form": {
+            "x": 282,
+            "y": 691,
+            "right": 1002,
+            "bottom": 748,
+            "width": 720,
+            "height": 57
+          },
+          "main": {
+            "x": 260,
+            "y": 0,
+            "right": 1024,
+            "bottom": 768,
+            "width": 764,
+            "height": 768
+          },
+          "#new-chat": {
+            "x": 8,
+            "y": 83,
+            "right": 251,
+            "bottom": 124.25,
+            "width": 243,
+            "height": 41.25
+          },
+          "#sidebar-open": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#menu": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#mobile-new": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#sidebar .brand": {
+            "x": 8,
+            "y": 36,
+            "right": 251,
+            "bottom": 74,
+            "width": 243,
+            "height": 38
+          }
+        }
+      }
+    },
+    {
+      "name": "desktop",
+      "width": 1280,
+      "height": 800,
+      "touch": false,
+      "insets": {
+        "top": 0,
+        "left": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "passed": true,
+      "measurements": {
+        "viewport": [
+          1280,
+          800
+        ],
+        "scrollWidth": 1280,
+        "coarse": false,
+        "mobile": false,
+        "fonts": {
+          "input": 15,
+          "api-key": 12,
+          "effort": 13
+        },
+        "boxes": {
+          "#form": {
+            "x": 410,
+            "y": 727,
+            "right": 1130,
+            "bottom": 782,
+            "width": 720,
+            "height": 55
+          },
+          "main": {
+            "x": 260,
+            "y": 0,
+            "right": 1280,
+            "bottom": 800,
+            "width": 1020,
+            "height": 800
+          },
+          "#new-chat": {
+            "x": 8,
+            "y": 59,
+            "right": 251,
+            "bottom": 100.25,
+            "width": 243,
+            "height": 41.25
+          },
+          "#sidebar-open": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#menu": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#mobile-new": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "#sidebar .brand": {
+            "x": 8,
+            "y": 12,
+            "right": 251,
+            "bottom": 50,
+            "width": 243,
+            "height": 38
+          }
+        }
+      }
+    }
+  ],
+  "source_commit": "b03daf9414510e2c13de688ff82216dc4320b317",
+  "python_tests": "47 focused tests passed",
+  "architecture": "Passed on a temporary copy containing tracked sources and the mobile CSS changes; the working checkout includes unrelated untracked notes."
+}
