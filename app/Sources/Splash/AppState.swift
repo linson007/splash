@@ -33,6 +33,9 @@ final class AppState {
     /// Where the preferences and the records of what the app runs (`ChildRecord`) are kept.
     let defaults: UserDefaults
     let server: Server
+    /// The transcription server an installed audio model runs beside the chat model when it is
+    /// chosen for voice input.
+    let voiceServer: Server
     let installer: Installer
     let catalog: Catalog
     let chats: ChatStore
@@ -42,6 +45,19 @@ final class AppState {
     let draft: Draft
     /// The audio file, options and transcript of the Transcription screen.
     let transcription = TranscriptionStore()
+    /// Live dictation from the Mac's microphone into the chat composer.
+    let dictation = Dictation()
+    /// How the chat composer's voice input works: `VoiceInputMode.localMacID` for the Mac's
+    /// speech recognition, or an installed transcription model's ID (`voiceInputMode` resolves it
+    /// to the mode in use).
+    var voiceInput: String {
+        didSet {
+            guard voiceInput != oldValue else { return }
+            defaults.set(voiceInput, forKey: Preference.voiceInput)
+            if dictation.isActive { dictation.stop() }
+            if voiceServer.running && voiceServer.model != voiceInput { voiceServer.stop() }
+        }
+    }
     /// The open conversation's page, kept while the window shows something else, so that the Chat
     /// shows again at once.
     let transcript: Transcript
@@ -119,6 +135,7 @@ final class AppState {
         self.defaults = defaults
         showsSidebar = defaults.object(forKey: Preference.sidebar) as? Bool ?? true
         options = ServeSettings.current(defaults)
+        voiceInput = defaults.string(forKey: Preference.voiceInput) ?? VoiceInputMode.localMacID
         modelFiles = Self.keptModelFiles(defaults)
         downloaded = defaults.data(forKey: Preference.components).flatMap {
             try? PropertyListDecoder().decode([InstalledComponent].self, from: $0)
@@ -127,6 +144,10 @@ final class AppState {
         chats = ChatStore(folder: folders.chats)
         draft = Draft(files: chats.attachments, kept: chats.drafts) { [chats] in chats.selection }
         server = Server(runtime: runtime, log: folders.logs.appending(path: "server.log"), defaults: defaults)
+        let voice = Server(runtime: runtime, log: folders.logs.appending(path: "voice-input.log"), defaults: defaults,
+                           recordKey: Preference.voiceServerPID)
+        voice.unwatched = true
+        voiceServer = voice
         installer = Installer(runtime: runtime, log: folders.logs.appending(path: "install.log"), defaults: defaults)
         catalog = Catalog(contentsOf: runtime.suggestedModels)
         transcript = Transcript(runtime: runtime, attachments: chats.attachments)
@@ -317,8 +338,12 @@ final class AppState {
         await listed()
         await installer.stopLeftover { self.launchWait = "Stopping the download Splash left running…" }
         await server.stopLeftover { self.launchWait = "Stopping the model Splash left running…" }
+        await voiceServer.stopLeftover {
+            self.launchWait = "Stopping the voice input model Splash left running…"
+        }
         families = await served.value
         server.families = families
+        voiceServer.families = families
         launchWait = nil
         installCached()
     }
@@ -392,6 +417,8 @@ final class AppState {
         selection = model
         chats.stop()
         transcription.cancel()
+        dictation.stop()
+        voiceServer.stop()
         // A local file can have changed since the last listing. Filter the original choices
         // against the preparation actually used for the start.
         server.start(model, settings: model.hasPrefix("/") ? requestedSettings(for: model) : settings(for: model))
@@ -400,6 +427,8 @@ final class AppState {
     func stop() {
         chats.stop()
         transcription.cancel()
+        dictation.stop()
+        voiceServer.stop()
         server.stop()
     }
 
@@ -413,6 +442,85 @@ final class AppState {
     /// Whether the window serves (or picked) an audio transcription model, which the Chat switch
     /// shows as the Transcription screen.
     var audioMode: Bool { audioModel != nil }
+
+    /// The transcription models installed on this Mac that dictation can use: the audio families
+    /// the runtime serves, such as Cohere Transcribe 2.
+    var voiceModels: [InstalledModel] {
+        installed.filter { !$0.missing && family(of: $0.id).isAudio }
+    }
+
+    /// How voice input works now: the Mac's speech recognition, or an installed audio model's
+    /// transcription server. A model chosen before it was removed falls back to the Mac.
+    var voiceInputMode: VoiceInputMode {
+        if voiceInput != VoiceInputMode.localMacID, voiceModels.contains(where: { $0.id == voiceInput }) {
+            return .model(voiceInput)
+        }
+        return .localMac
+    }
+
+    /// Transcribes `audio` with an installed audio `model` for voice input, starting that model's
+    /// own transcription server beside the chat model when it isn't running yet.
+    func transcribeDictation(_ audio: URL, with model: String) async throws -> String {
+        guard !quitting else { throw VoiceInputError(message: "Splash is quitting.") }
+        guard voiceModels.contains(where: { $0.id == model }) else {
+            voiceServer.stop()
+            throw VoiceInputError(message: "The voice input model isn’t installed. Choose another in Launch Options.")
+        }
+        let reusable = voiceServer.model == model && (voiceServer.phase == .ready || voiceServer.phase == .starting)
+        if !reusable {
+            voiceServer.stop()
+            voiceServer.start(model, settings: ServeSettings(values: ["--port": String(freeLoopbackPort())]))
+        }
+        let deadline = ContinuousClock.now + .seconds(180)
+        while true {
+            try Task.checkCancellation()
+            guard !quitting else { throw VoiceInputError(message: "Splash is quitting.") }
+            if voiceServer.phase == .ready, voiceServer.model == model { break }
+            if case .failed(let message) = voiceServer.phase {
+                throw VoiceInputError(message: "\(displayName(of: model)) couldn’t start for voice input: \(message)")
+            }
+            if voiceServer.phase == .stopped {
+                throw VoiceInputError(message: "The voice input model stopped before it was ready.")
+            }
+            if ContinuousClock.now >= deadline {
+                throw VoiceInputError(message: "\(displayName(of: model)) took too long to start for voice input.")
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: audio)
+        } catch {
+            throw VoiceInputError(message: "Couldn’t read the recording: \(error.localizedDescription)")
+        }
+        let request: URLRequest
+        do {
+            request = try TranscriptionStore.makeRequest(
+                server: voiceServer.settings, fileName: audio.lastPathComponent, data: data,
+                fields: [("response_format", "json")]
+            )
+        } catch {
+            throw VoiceInputError(message: error.localizedDescription)
+        }
+        do {
+            let (responseData, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw VoiceInputError(message: "The transcription server gave no response.")
+            }
+            guard http.statusCode == 200 else {
+                throw VoiceInputError(message: TranscriptionStore.errorMessage(from: responseData, status: http.statusCode))
+            }
+            return try TranscriptionStore.response(from: responseData).text
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch let error as VoiceInputError {
+            throw error
+        } catch {
+            throw VoiceInputError(message: error.localizedDescription)
+        }
+    }
 
     /// Starts `model` again with the launch options its failure asks for, or without the projector
     /// or draft chosen for it, or takes it off the list (`Server.remedy`).
@@ -502,6 +610,8 @@ final class AppState {
     /// models gets SIGINT, as Ctrl+C sends, and SIGKILL 5 s later.
     func quit() {
         quitting = true
+        dictation.stop()
+        voiceServer.stop()
         chats.quit()
         drawer.endAll()
         // A deletion cut short would leave files no one uses: the quit waits for it.
@@ -624,6 +734,7 @@ final class AppState {
     /// but not with the chat's earlier ones (`attachmentProblem`); every other draft stays in its
     /// chat (`Draft.carry`).
     func newChat() {
+        dictation.stop()
         let open = chats.selection
         let alone = Self.attachmentProblem(draft.attachments, vision: server.acceptsImages, limits: server.limits)
         let carried = overflow != nil || (attachmentProblem != nil && alone == nil)
@@ -633,6 +744,7 @@ final class AppState {
 
     /// Deletes the conversations of `ids` (`ChatStore.delete`), and their drafts.
     func delete(_ ids: Set<UUID>) {
+        if let selection = chats.selection, ids.contains(selection) { dictation.stop() }
         chats.delete(ids)
         draft.forget(ids)
     }
@@ -647,6 +759,7 @@ final class AppState {
     /// opened meanwhile (`ChatStore.stream`).
     func sendDraft() {
         guard canSendDraft, let target else { return }
+        dictation.stop()
         let message = draft.message, chat = chats.selection
         chats.send(message.text, attachments: message.attachments, to: target) { [weak self] refused in
             self?.draft.restore(refused)
@@ -916,6 +1029,8 @@ final class AppState {
     /// only alone by that option, as the model alone names no installation then.
     func delete(_ model: String) {
         guard canDelete(model) else { return }
+        if voiceInput == model { voiceInput = VoiceInputMode.localMacID }
+        if voiceServer.model == model { voiceServer.stop() }
         installer.remove(model, textOnly: installed.first { $0.id == model }?.textOnly == true)
     }
 
