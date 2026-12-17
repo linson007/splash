@@ -104,28 +104,27 @@ struct GuideView: View {
     }
 
     /// Chips for every permission not yet granted; clicking asks macOS for it, opening its System
-    /// Settings pane where macOS won't ask twice.
+    /// Settings pane where macOS won't ask twice. All four fit the panel's width without a scroll
+    /// view, whose AppKit host recursed while the panel resized as the session changed phase.
     private var permissions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(session.permissions.missing) { kind in
-                    Button {
-                        Task {
-                            await session.requestPermission(kind)
-                            if !session.permissions[kind] { session.openSettings(kind) }
-                        }
-                    } label: {
-                        Label(kind.shortTitle, systemImage: "lock.fill")
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.quaternary.opacity(0.7), in: Capsule())
+        HStack(spacing: 6) {
+            ForEach(session.permissions.missing) { kind in
+                Button {
+                    Task {
+                        await session.requestPermission(kind)
+                        if !session.permissions[kind] { session.openSettings(kind) }
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("Allow \(kind.title) so Guide can \(kind.purpose)")
-                    .accessibilityLabel("Allow \(kind.title)")
+                } label: {
+                    Label(kind.shortTitle, systemImage: "lock.fill")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.quaternary.opacity(0.7), in: Capsule())
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Allow \(kind.title) so Guide can \(kind.purpose)")
+                .accessibilityLabel("Allow \(kind.title)")
             }
         }
     }

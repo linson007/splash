@@ -263,7 +263,9 @@ Screen Recording is required to capture the display. Microphone and Speech
 Recognition are requested the first time voice is used, and Accessibility is
 optional, adding element roles, labels and normalized bounds to the context.
 The overlay shows a chip for each missing permission; clicking it prompts or
-opens the matching System Settings pane. Speech recognition uses Apple’s
+opens the matching System Settings pane. On macOS versions where Screen &
+System Audio Recording lists apps manually, add Splash with **+** in that pane
+and authenticate, then reopen the app if macOS asks. Speech recognition uses Apple’s
 on-device `SpeechAnalyzer`/`SpeechTranscriber` and downloads the locale’s
 assets when needed; replies use `AVSpeechSynthesizer`. Each answer shows its
 capture, context, model and total latency. The app’s bundle carries the

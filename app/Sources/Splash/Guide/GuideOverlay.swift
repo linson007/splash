@@ -57,6 +57,31 @@ final class GlobalHotkey {
 /// Owns Guide's windows: the HUD panel at the top center of the active display, the click-through
 /// annotation layer on the captured display, and the global hotkey. It observes the session's
 /// visibility and annotations to show, position and hide them.
+/// What the HUD's height depends on. Reading it inside `withObservationTracking` observes every
+/// session property the overlay draws, so the panel can be remeasured when any changes without
+/// SwiftUI's preferred-content-size window animation, which recursed with our borderless panel.
+private struct GuideLayoutSignature: Equatable {
+    var phase: GuidePhase
+    var question: String
+    var partialTranscript: String
+    var reply: GuideReply?
+    var errorMessage: String?
+    var permissions: GuidePermissionState
+    var latency: GuideLatency?
+    var modelName: String?
+    var speaksReplies: Bool
+    var annotations: [GuideAnnotation]
+}
+
+private extension GuideSession {
+    var layoutSignature: GuideLayoutSignature {
+        GuideLayoutSignature(phase: phase, question: question, partialTranscript: partialTranscript,
+                             reply: reply, errorMessage: errorMessage, permissions: permissions,
+                             latency: latency, modelName: modelName, speaksReplies: speaksReplies,
+                             annotations: annotations)
+    }
+}
+
 @MainActor
 final class GuideOverlayController {
     static let hudWidth: CGFloat = 640
@@ -68,11 +93,12 @@ final class GuideOverlayController {
     private var hotkey: GlobalHotkey?
     private var cancellables = Set<AnyCancellable>()
     private var placed = false
+    private var lastLayout: GuideLayoutSignature?
 
     init(session: GuideSession) {
         self.session = session
         hosting = NSHostingController(rootView: GuideView(session: session))
-        hosting.sizingOptions = [.preferredContentSize]
+        hosting.sizingOptions = []
         hudPanel = GuidePanel(contentRect: NSRect(x: 0, y: 0, width: Self.hudWidth, height: 170),
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         hudPanel.contentViewController = hosting
@@ -102,10 +128,6 @@ final class GuideOverlayController {
         annotationPanel.ignoresMouseEvents = true
         annotationPanel.isReleasedWhenClosed = false
 
-        hosting.publisher(for: \.preferredContentSize)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] size in self?.resizeHUD(to: size) }
-            .store(in: &cancellables)
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.session.refreshPermissions() }
@@ -113,7 +135,39 @@ final class GuideOverlayController {
 
         hotkey = GlobalHotkey { [weak session] in session?.toggle() }
         observeVisibility()
+        observeLayout()
         observeAnnotations()
+    }
+
+    /// Remeasures the HUD whenever content it draws changes, setting the panel's frame ourselves.
+    /// Keeping `sizingOptions` empty avoids NSHostingView's automatic animated window sizing, which
+    /// could recurse through AppKit's layout engine while the HUD resized on a phase change.
+    private func observeLayout() {
+        withObservationTracking {
+            _ = session.layoutSignature
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.layoutChanged()
+                self?.observeLayout()
+            }
+        }
+    }
+
+    private func layoutChanged() {
+        let signature = session.layoutSignature
+        guard signature != lastLayout else { return }
+        lastLayout = signature
+        guard session.isVisible else { return }
+        let fitting = hosting.sizeThatFits(in: CGSize(width: Self.hudWidth, height: 0))
+        let height = max(72, fitting.height.rounded(.up))
+        if placed {
+            let frame = hudPanel.frame
+            if abs(frame.height - height) > 0.5 || abs(frame.width - Self.hudWidth) > 0.5 {
+                hudPanel.setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: Self.hudWidth, height: height), display: true)
+            }
+        } else {
+            placeHUD(on: Self.activeScreen(), height: height)
+        }
     }
 
     /// Shows or hides the windows when the session opens or closes.
@@ -144,10 +198,13 @@ final class GuideOverlayController {
 
     private func visibilityChanged() {
         if session.isVisible {
-            if !placed { placeHUD(on: Self.activeScreen(), size: hudPanel.frame.size) }
+            lastLayout = nil
+            layoutChanged()
+            if !placed { layoutChanged() }
             hudPanel.orderFrontRegardless()
             annotationsChanged()
         } else {
+            placed = false
             hudPanel.orderOut(nil)
             annotationPanel.orderOut(nil)
         }
@@ -169,26 +226,12 @@ final class GuideOverlayController {
         hudPanel.orderFrontRegardless()
     }
 
-    /// Resizes the HUD to its SwiftUI content height, keeping its top-left corner fixed.
-    private func resizeHUD(to size: CGSize) {
-        guard size.height > 1 else { return }
-        let height = max(72, size.height.rounded(.up))
-        let frame = hudPanel.frame
-        guard abs(frame.height - height) > 0.5 else { return }
-        if placed {
-            hudPanel.setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: Self.hudWidth, height: height), display: true)
-        } else {
-            hudPanel.setContentSize(CGSize(width: Self.hudWidth, height: height))
-        }
-    }
-
     private static func activeScreen() -> NSScreen {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens.first!
     }
 
-    private func placeHUD(on screen: NSScreen, size: CGSize) {
-        let height = max(72, size.height.rounded(.up))
+    private func placeHUD(on screen: NSScreen, height: CGFloat) {
         let frame = NSRect(x: (screen.frame.midX - Self.hudWidth / 2).rounded(),
                            y: (screen.visibleFrame.maxY - height - 12).rounded(),
                            width: Self.hudWidth, height: height)

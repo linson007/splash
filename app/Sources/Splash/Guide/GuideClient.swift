@@ -74,13 +74,19 @@ final class GuideClient: GuideModelCalling {
         return try JSONSerialization.data(withJSONObject: body)
     }
 
+    /// The tool is strict so the server constrains the model's arguments to this schema: a
+    /// non-strict call let some models write `annotations` as a string, or malformed JSON, and lose
+    /// its drawings. Strict schemas require every property and reject extra ones, so fields an
+    /// annotation does not use are nullable and filled with null.
     static let tool: [String: Any] = [
         "type": "function",
         "function": [
             "name": toolName,
             "description": "Answer the user's question and optionally draw pointers, boxes, arrows or notes over the screenshot.",
+            "strict": true,
             "parameters": [
                 "type": "object",
+                "additionalProperties": false,
                 "properties": [
                     "answer": ["type": "string", "description": "A short spoken answer in plain text."],
                     "annotations": [
@@ -88,18 +94,19 @@ final class GuideClient: GuideModelCalling {
                         "description": "Drawings over the screenshot, in normalized coordinates.",
                         "items": [
                             "type": "object",
+                            "additionalProperties": false,
                             "properties": [
                                 "kind": ["type": "string", "enum": ["point", "box", "arrow", "note"]],
                                 "x": ["type": "number", "description": "0 at the left, 1 at the right."],
                                 "y": ["type": "number", "description": "0 at the top, 1 at the bottom."],
-                                "width": ["type": "number"],
-                                "height": ["type": "number"],
-                                "toX": ["type": "number"],
-                                "toY": ["type": "number"],
-                                "label": ["type": "string"],
-                                "text": ["type": "string"],
+                                "width": ["type": ["number", "null"]],
+                                "height": ["type": ["number", "null"]],
+                                "toX": ["type": ["number", "null"]],
+                                "toY": ["type": ["number", "null"]],
+                                "label": ["type": ["string", "null"]],
+                                "text": ["type": ["string", "null"]],
                             ],
-                            "required": ["kind", "x", "y"],
+                            "required": ["kind", "x", "y", "width", "height", "toX", "toY", "label", "text"],
                         ],
                     ],
                 ],

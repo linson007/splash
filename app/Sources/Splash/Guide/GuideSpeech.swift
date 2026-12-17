@@ -52,14 +52,26 @@ final class SpeechTranscriberService: GuideSpeechRecognizing {
         guard current() else { throw CancellationError() }
         let transcriber = SpeechTranscriber(
             locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-        let status = await AssetInventory.status(forModules: [transcriber])
+        var status = await AssetInventory.status(forModules: [transcriber])
         guard current() else { throw CancellationError() }
         if status == .unsupported { throw GuideSpeechError.unsupportedLocale(locale.identifier) }
         if status != .installed {
-            guard let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) else {
-                throw GuideSpeechError.assetsUnavailable
+            // Reserve the locale first: for languages whose assets are already on this Mac,
+            // reserving makes them installed without a download, and `assetInstallationRequest`
+            // returns nil for those. Only reserve then download when it remains supported.
+            _ = try? await AssetInventory.reserve(locale: locale)
+            guard current() else { throw CancellationError() }
+            status = await AssetInventory.status(forModules: [transcriber])
+            guard current() else { throw CancellationError() }
+            if status == .unsupported { throw GuideSpeechError.unsupportedLocale(locale.identifier) }
+            if status != .installed {
+                if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                    try await request.downloadAndInstall()
+                    guard current() else { throw CancellationError() }
+                    status = await AssetInventory.status(forModules: [transcriber])
+                }
             }
-            try await request.downloadAndInstall()
+            guard status == .installed else { throw GuideSpeechError.assetsUnavailable }
             guard current() else { throw CancellationError() }
         }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
@@ -118,9 +130,10 @@ final class SpeechTranscriberService: GuideSpeechRecognizing {
             cleanUp()
             throw CancellationError()
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { buffer, _ in
-            converter.convert(buffer).forEach { continuation.yield(AnalyzerInput(buffer: $0)) }
-        }
+        // The tap block runs on the audio thread. Formed in this main-actor method it would inherit
+        // main-actor isolation and trap when Core Audio calls it; a nonisolated helper keeps the
+        // block free of actor isolation.
+        Self.installTap(on: input, format: inputFormat, converter: converter, continuation: continuation)
         tapInstalled = true
         engine.prepare()
         do {
@@ -186,6 +199,13 @@ final class SpeechTranscriberService: GuideSpeechRecognizing {
             volatileText = trimmed
         }
         onPartial?(currentTranscript)
+    }
+
+    nonisolated private static func installTap(on input: AVAudioInputNode, format: AVAudioFormat,
+                                              converter: AudioConverter, continuation: AsyncStream<AnalyzerInput>.Continuation) {
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            converter.convert(buffer).forEach { continuation.yield(AnalyzerInput(buffer: $0)) }
+        }
     }
 
     private func stopAudio() {

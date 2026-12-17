@@ -79,7 +79,22 @@ struct GuideReply: Equatable, Sendable {
         guard let body = object as? [String: Any] else { return nil }
         let answer = (body["answer"] as? String ?? body["say"] as? String ?? body["text"] as? String ?? body["message"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let items = body["annotations"] as? [Any] ?? body["actions"] as? [Any] ?? body["drawings"] as? [Any] ?? []
+        var items: [Any] = []
+        for key in ["annotations", "actions", "drawings"] {
+            if let array = body[key] as? [Any] {
+                items = array
+                break
+            }
+            if let string = body[key] as? String, let data = string.data(using: .utf8),
+               let array = try? JSONSerialization.jsonObject(with: data) as? [Any] {
+                items = array
+                break
+            }
+            if let object = body[key] as? [String: Any] {
+                items = [object]
+                break
+            }
+        }
         let annotations = items.compactMap(decodeAnnotation)
         guard !answer.isEmpty || !annotations.isEmpty else { return nil }
         return GuideReply(answer: answer, annotations: annotations)

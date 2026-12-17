@@ -336,6 +336,27 @@ struct GuideTests {
             .arrow(x: 0.2, y: 0.3, toX: 0.8, toY: 0.9, label: "Go"),
             .note(x: 0.5, y: 0.6, text: "A note"),
         ])
+        // Strict tool calls carry nulls for fields a kind does not use, and a model may still
+        // stringify an annotations array; both decode.
+        let strict: [String: Any] = [
+            "answer": "Click it.",
+            "annotations": [
+                ["kind": "point", "x": 0.75, "y": 0.3, "width": NSNull(), "height": NSNull(),
+                 "toX": NSNull(), "toY": NSNull(), "label": NSNull(), "text": NSNull()],
+                ["kind": "note", "x": 0.7, "y": 0.25, "width": 0.07, "height": 0.05,
+                 "toX": NSNull(), "toY": NSNull(), "label": "Click", "text": "Turn this on."],
+            ],
+        ]
+        let strictReply = try #require(GuideReply.decode(from: strict))
+        #expect(strictReply.annotations == [
+            .point(x: 0.75, y: 0.3, label: nil),
+            .note(x: 0.7, y: 0.25, text: "Turn this on."),
+        ])
+        let stringified: [String: Any] = [
+            "answer": "Look here.",
+            "annotations": #"[{"kind":"point","x":0.4,"y":0.5}]"#,
+        ]
+        #expect(GuideReply.decode(from: stringified)?.annotations == [.point(x: 0.4, y: 0.5, label: nil)])
         #expect(GuideReply.decode(from: ["answer": "  "]) == nil)
         #expect(GuideReply.decode(json: "```json\n{\"answer\":\"Hi\",\"actions\":[{\"kind\":\"point\",\"x\":0.2,\"y\":0.3}]}\n```")?.annotations.count == 1)
         #expect(GuideReply.decode(json: "No JSON here") == nil)
@@ -359,7 +380,10 @@ struct GuideTests {
         let imageURL = try #require((user[1]["image_url"] as? [String: Any])?["url"] as? String)
         #expect(imageURL == "data:image/jpeg;base64,/9j/2Q==")
         let tools = try #require(body?["tools"] as? [[String: Any]])
-        #expect((tools.first?["function"] as? [String: Any])?["name"] as? String == "show_guidance")
+        let function = try #require(tools.first?["function"] as? [String: Any])
+        #expect(function["name"] as? String == "show_guidance")
+        #expect(function["strict"] as? Bool == true)
+        #expect((function["parameters"] as? [String: Any])?["additionalProperties"] as? Bool == false)
         #expect((body?["tool_choice"] as? [String: Any])?["type"] as? String == "function")
         #expect(body?["reasoning_effort"] as? String == "high")
 

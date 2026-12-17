@@ -35,11 +35,7 @@ final class GuidePermissions: GuidePermissionProviding {
             }
         case .speech:
             if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
-                _ = await withCheckedContinuation { continuation in
-                    SFSpeechRecognizer.requestAuthorization { status in
-                        continuation.resume(returning: status)
-                    }
-                }
+                await Self.requestSpeechAuthorization()
             }
         case .accessibility:
             if !AXIsProcessTrusted() {
@@ -59,5 +55,16 @@ final class GuidePermissions: GuidePermissionProviding {
         }
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") else { return }
         NSWorkspace.shared.open(url)
+    }
+
+    /// SFSpeechRecognizer calls its authorization callback on a system queue. A closure formed in
+    /// the main-actor method would inherit main-actor isolation and trap there when TCC replies;
+    /// this nonisolated wrapper lets the continuation resume from whichever thread answers.
+    nonisolated private static func requestSpeechAuthorization() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            SFSpeechRecognizer.requestAuthorization { _ in
+                continuation.resume()
+            }
+        }
     }
 }
