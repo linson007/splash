@@ -3,7 +3,8 @@ import Observation
 
 /// Runs a computer-use session: captures the screen, asks the running local model for one tool
 /// call at a time, executes it on the Mac, and sends the next screenshot back until the model calls
-/// `done`, the user stops it, or the step limit is reached.
+/// `done`, the user stops it, or the step limit is reached. A session stopped at the limit keeps
+/// its conversation, so `resume` can continue it.
 @MainActor
 @Observable
 final class ComputerUseStore {
@@ -34,6 +35,8 @@ final class ComputerUseStore {
     private(set) var phase: Phase = .idle
     private(set) var log: [LogEntry] = []
     private(set) var permissions: ComputerUsePermissionState
+    /// Whether the session stopped at the step limit, so `resume` can continue it.
+    private(set) var canResume = false
     /// What the user typed or dictated into the overlay's command field.
     var command = ""
 
@@ -46,12 +49,17 @@ final class ComputerUseStore {
     @ObservationIgnored private let client: any ComputerUseModelClient
     @ObservationIgnored private let permissionProvider: ComputerUsePermissions
     @ObservationIgnored private var runID = UUID()
+    /// The conversation so far, kept so a session stopped at the step limit can continue.
+    @ObservationIgnored private var messages: [ComputerMessage] = []
+    @ObservationIgnored private var latestScreen: CapturedScreen?
+    /// How many times a transient model failure is retried before the session fails.
+    @ObservationIgnored private let retryLimit = 2
 
     init(capture: any ScreenCapturing = SystemScreenCapture(),
          executor: any ComputerActionExecuting = SystemActionExecutor(),
          client: any ComputerUseModelClient = OpenAIComputerUseClient(),
          permissions: ComputerUsePermissions = .system,
-         maxSteps: Int = 15,
+         maxSteps: Int = 30,
          settleDelay: Duration = .milliseconds(350)) {
         self.capture = capture
         self.executor = executor
@@ -70,7 +78,7 @@ final class ComputerUseStore {
         case .idle: "Ready"
         case .needsPermission: "Permission needed"
         case .running: "Working…"
-        case .stopped: "Stopped"
+        case .stopped: canResume ? "Paused" : "Stopped"
         case .finished(let summary): "Done: \(summary)"
         case .failed(let message): message
         }
@@ -89,9 +97,15 @@ final class ComputerUseStore {
         permissionProvider.openSettings(permission)
     }
 
+    /// Shows a message in the overlay's log without running a task, as when no model can run one.
+    func note(_ message: String) {
+        log.append(LogEntry(kind: .error, text: message))
+    }
+
     /// Stops the session under way, ignoring any response or screenshot still in flight.
     func stop() {
         runID = UUID()
+        canResume = false
         switch phase {
         case .running, .needsPermission:
             phase = .stopped
@@ -106,6 +120,9 @@ final class ComputerUseStore {
         let id = UUID()
         runID = id
         log = []
+        canResume = false
+        messages = []
+        latestScreen = nil
         let task = task.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !task.isEmpty else {
             phase = .failed("Tell Splash what to do first.")
@@ -121,52 +138,74 @@ final class ComputerUseStore {
             return
         }
 
-        @MainActor func active() -> Bool {
-            guard runID == id else { return false }
-            guard !Task.isCancelled else {
-                phase = .stopped
-                return false
-            }
-            return true
-        }
-
         phase = .running
+        // The box holds the next task, not the one the agent now runs; a failure
+        // before this point keeps the text for another try.
+        command = ""
         log.append(LogEntry(kind: .user, text: task))
 
         let initial: CapturedScreen
         do {
             initial = try await capture.capture()
         } catch {
-            guard active() else { return }
-            phase = .failed(error.localizedDescription)
-            log.append(LogEntry(kind: .error, text: error.localizedDescription))
+            guard isActive(id) else { return }
+            fail(error.localizedDescription)
             return
         }
-        guard active() else { return }
+        guard isActive(id) else { return }
 
-        var latestScreen = initial
-        var geometry = initial.geometry
-        var messages: [ComputerMessage] = [
+        latestScreen = initial
+        messages = [
             .system(ComputerUseRequest.systemPrompt),
-            .user("Task: \(task)\n\nScreenshot: \(geometry.pixelWidth)×\(geometry.pixelHeight) pixels. Use coordinates from this screenshot.",
+            .user("Task: \(task)\n\nScreenshot: \(initial.geometry.pixelWidth)×\(initial.geometry.pixelHeight) pixels. Use coordinates from this screenshot.",
                   imageURL: initial.imageURL),
         ]
+        await loop(id: id, target: target)
+    }
 
+    /// Continues the session that stopped at the step limit for another `maxSteps` turns.
+    func resume(target: ChatTarget) async {
+        guard canResume, !isRunning, !messages.isEmpty else { return }
+        let id = UUID()
+        runID = id
+        canResume = false
+        phase = .running
+        log.append(LogEntry(kind: .user, text: "Continue"))
+        await loop(id: id, target: target)
+    }
+
+    private func fail(_ message: String) {
+        phase = .failed(message)
+        log.append(LogEntry(kind: .error, text: message))
+        canResume = false
+    }
+
+    /// Whether the session `id` is still the one running: not stopped, and not cancelled.
+    private func isActive(_ id: UUID) -> Bool {
+        guard runID == id else { return false }
+        guard !Task.isCancelled else {
+            phase = .stopped
+            return false
+        }
+        return true
+    }
+
+    /// One model turn after another: ask for a tool call, perform it, and feed the result and a
+    /// fresh screenshot back, until the task ends or the step limit is reached.
+    private func loop(id: UUID, target: ChatTarget) async {
+        var lastCall: (name: String, arguments: String)?
+        var repeats = 0
         for _ in 0..<maxSteps {
-            guard active() else { return }
+            guard isActive(id) else { return }
             let reply: ComputerModelReply
             do {
-                reply = try await client.complete(
-                    messages: ComputerMessage.compacted(messages, keepingImages: 2),
-                    target: target
-                )
+                reply = try await complete(target: target)
             } catch {
-                guard active() else { return }
-                phase = .failed(error.localizedDescription)
-                log.append(LogEntry(kind: .error, text: error.localizedDescription))
+                guard isActive(id) else { return }
+                fail(error.localizedDescription)
                 return
             }
-            guard active() else { return }
+            guard isActive(id) else { return }
 
             let answer = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !answer.isEmpty {
@@ -177,9 +216,9 @@ final class ComputerUseStore {
                     let message = reply.finishReason == "length"
                         ? "The model hit its output limit before taking an action."
                         : "The model returned no action or answer."
-                    phase = .failed(message)
-                    log.append(LogEntry(kind: .error, text: message))
+                    fail(message)
                 } else {
+                    canResume = false
                     phase = .finished(answer)
                 }
                 return
@@ -193,53 +232,128 @@ final class ComputerUseStore {
             } catch {
                 log.append(LogEntry(kind: .error, text: error.localizedDescription))
                 messages.append(.tool("Tool error: \(error.localizedDescription). Try again.",
-                                      imageURL: latestScreen.imageURL, callID: call.id))
-                for extra in reply.toolCalls.dropFirst() {
-                    messages.append(.tool("Only one tool call is supported per turn.", imageURL: nil, callID: extra.id))
-                }
+                                      imageURL: latestScreen?.imageURL, callID: call.id))
+                appendUnsupported(reply.toolCalls.dropFirst())
                 continue
             }
 
             if case .done(let summary) = action {
                 log.append(LogEntry(kind: .result, text: "Done: \(summary)"))
+                canResume = false
                 phase = .finished(summary)
                 return
             }
 
+            if call.name == lastCall?.name, call.arguments == lastCall?.arguments {
+                repeats += 1
+            } else {
+                lastCall = (call.name, call.arguments)
+                repeats = 0
+            }
+            if repeats >= 2 {
+                let message = "You already tried this exact action \(repeats) times without progress. Try a different approach."
+                log.append(LogEntry(kind: .error, text: message))
+                messages.append(.tool("Tool error: \(message)", imageURL: latestScreen?.imageURL, callID: call.id))
+                appendUnsupported(reply.toolCalls.dropFirst())
+                continue
+            }
+
+            if let refusal = action.refusal {
+                log.append(LogEntry(kind: .error, text: "Refused: \(refusal)"))
+                messages.append(.tool("Tool error: the action was refused: \(refusal) Try a different approach.",
+                                      imageURL: latestScreen?.imageURL, callID: call.id))
+                appendUnsupported(reply.toolCalls.dropFirst())
+                continue
+            }
+
             log.append(LogEntry(kind: .action, text: action.summary))
             do {
-                try action.validate(on: geometry)
-                let result = try await executor.perform(action, on: geometry)
-                guard active() else { return }
+                guard let screen = latestScreen else {
+                    fail("The screen could not be captured.")
+                    return
+                }
+                try action.validate(on: screen.geometry)
+                let result = try await executor.perform(action, on: screen.geometry)
+                guard isActive(id) else { return }
                 if case .wait = action {
                     // The wait already paused.
                 } else {
-                    try? await Task.sleep(for: settleDelay)
-                    guard active() else { return }
+                    try? await Task.sleep(for: settleDelay(after: action))
+                    guard isActive(id) else { return }
                 }
                 let next = try await capture.capture()
-                guard active() else { return }
+                guard isActive(id) else { return }
+                let unchanged = Self.visiblyUnchanged(from: screen, to: next)
                 latestScreen = next
-                geometry = next.geometry
-                let text = "\(action.summary) — \(result)\nScreenshot attached: \(geometry.pixelWidth)×\(geometry.pixelHeight) pixels."
+                var text = "\(action.summary) — \(result)\nScreenshot after the action attached: \(next.geometry.pixelWidth)×\(next.geometry.pixelHeight) pixels. Compare it with the previous screenshot to check the action worked."
+                if unchanged == true {
+                    text += "\nThe screen looks unchanged: the action may have had no effect. Try a different approach."
+                }
                 messages.append(.tool(text, imageURL: next.imageURL, callID: call.id))
-                for extra in reply.toolCalls.dropFirst() {
-                    messages.append(.tool("Only one tool call is supported per turn.", imageURL: nil, callID: extra.id))
-                }
+                appendUnsupported(reply.toolCalls.dropFirst())
             } catch {
-                guard active() else { return }
+                guard isActive(id) else { return }
                 log.append(LogEntry(kind: .error, text: error.localizedDescription))
-                let text = "Tool error: \(error.localizedDescription). Latest screenshot attached: \(geometry.pixelWidth)×\(geometry.pixelHeight) pixels."
-                messages.append(.tool(text, imageURL: latestScreen.imageURL, callID: call.id))
-                for extra in reply.toolCalls.dropFirst() {
-                    messages.append(.tool("Only one tool call is supported per turn.", imageURL: nil, callID: extra.id))
-                }
+                let screen = latestScreen
+                let size = "\(screen?.geometry.pixelWidth ?? 0)×\(screen?.geometry.pixelHeight ?? 0)"
+                messages.append(.tool("Tool error: \(error.localizedDescription). Latest screenshot attached: \(size) pixels.",
+                                      imageURL: screen?.imageURL, callID: call.id))
+                appendUnsupported(reply.toolCalls.dropFirst())
             }
         }
 
-        guard active() else { return }
-        let message = "Stopped after \(maxSteps) steps without finishing."
-        phase = .failed(message)
-        log.append(LogEntry(kind: .error, text: message))
+        guard isActive(id) else { return }
+        canResume = true
+        phase = .stopped
+        log.append(LogEntry(kind: .error, text: "Stopped after \(maxSteps) steps. Press ⌘↩ to continue."))
+    }
+
+    /// Answers to the model's extra tool calls, which this agent does not run: one action a turn.
+    private func appendUnsupported(_ calls: ArraySlice<ComputerToolCall>) {
+        for extra in calls {
+            messages.append(.tool("Only one tool call is supported per turn.", imageURL: nil, callID: extra.id))
+        }
+    }
+
+    /// The model's reply with the compacted conversation, retrying a busy server or a dropped
+    /// connection a couple of times.
+    private func complete(target: ChatTarget) async throws -> ComputerModelReply {
+        var failures = 0
+        while true {
+            do {
+                return try await client.complete(
+                    messages: ComputerMessage.compacted(messages, keepingImages: 2),
+                    target: target
+                )
+            } catch {
+                guard failures < retryLimit, Self.isTransient(error), !Task.isCancelled else { throw error }
+                failures += 1
+                try await Task.sleep(for: .milliseconds(500 * failures))
+            }
+        }
+    }
+
+    private static func isTransient(_ error: Error) -> Bool {
+        if let error = error as? ComputerUseError { return error.retryable }
+        return error is URLError
+    }
+
+    /// Whether two screenshots look the same, from their fingerprints; nil when either has none.
+    private static func visiblyUnchanged(from before: CapturedScreen, to after: CapturedScreen) -> Bool? {
+        guard let a = before.fingerprint, let b = after.fingerprint else { return nil }
+        return CapturedScreen.difference(a, b) < 0.02
+    }
+
+    /// How long the display gets to settle after an action: waits need none, and typing and
+    /// shortcuts need longer than clicks.
+    private func settleDelay(after action: ComputerAction) -> Duration {
+        switch action {
+        case .wait, .readUI, .done:
+            .zero
+        case .click, .doubleClick, .rightClick, .scroll, .drag:
+            settleDelay
+        case .typeText, .typeInto, .pressKey, .hotkey:
+            settleDelay * 2
+        }
     }
 }

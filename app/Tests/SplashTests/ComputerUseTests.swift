@@ -94,7 +94,7 @@ struct ComputerUseTests {
         let tools = try #require(object["tools"] as? [[String: Any]])
         let names = tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
         #expect(Set(names) == ["click", "double_click", "right_click", "drag", "scroll",
-                               "type_text", "press_key", "hotkey", "wait", "done"])
+                               "type_text", "type_into", "press_key", "hotkey", "wait", "read_ui", "done"])
         let wire = try #require(object["messages"] as? [[String: Any]])
         let userParts = try #require(wire[1]["content"] as? [[String: Any]])
         #expect(userParts.contains { part in
@@ -162,9 +162,12 @@ struct ComputerUseTests {
         let box = PermissionBox()
         let store = ComputerUseStore(capture: capture, executor: executor, client: client,
                                      permissions: box.permissions(), maxSteps: 5, settleDelay: .zero)
+        store.command = "Click the button"
         await store.run(task: "Click the button", target: Self.target)
 
         #expect(store.phase == .finished("Clicked the button."))
+        // The command box empties once the task runs, ready for the next one.
+        #expect(store.command.isEmpty)
         #expect(executor.actions == [.click(x: 10, y: 20)])
         #expect(capture.captures == 2)
         #expect(client.received.count == 2)
@@ -181,7 +184,7 @@ struct ComputerUseTests {
             Issue.record("The tool result should carry the new screenshot.")
             return
         }
-        #expect(text.contains("Screenshot attached: 200×100 pixels."))
+        #expect(text.contains("Screenshot after the action attached: 200×100 pixels."))
         #expect(imageURL == Self.screen("second").imageURL)
         let assistant = try #require(secondRequest.last { $0.role == "assistant" })
         #expect(assistant.toolCalls.first?.id == "call_click")
@@ -240,8 +243,31 @@ struct ComputerUseTests {
         let store = ComputerUseStore(capture: capture, executor: executor, client: client,
                                      permissions: PermissionBox().permissions(), maxSteps: 2, settleDelay: .zero)
         await store.run(task: "Never finish", target: Self.target)
-        #expect(store.phase == .failed("Stopped after 2 steps without finishing."))
+        #expect(store.phase == .stopped)
+        #expect(store.canResume)
+        #expect(store.log.contains { $0.text == "Stopped after 2 steps. Press ⌘↩ to continue." })
         #expect(executor.actions.count == 2)
+
+        // Resuming continues the same conversation for another limit's worth of turns.
+        let done = ComputerModelReply(text: "", reasoning: "", toolCalls: [
+            ComputerToolCall(id: "d", name: "done", arguments: #"{"summary":"Finished after resuming."}"#)
+        ], finishReason: "tool_calls")
+        let resumeExecutor = FakeExecutor()
+        let resumable = ComputerUseStore(capture: FakeCapture([Self.screen("first"), Self.screen("second")]),
+                                         executor: resumeExecutor, client: FakeClient([click, click, done]),
+                                         permissions: PermissionBox().permissions(),
+                                         maxSteps: 1, settleDelay: .zero)
+        await resumable.run(task: "Do it", target: Self.target)
+        #expect(resumable.phase == .stopped)
+        #expect(resumable.canResume)
+        #expect(resumeExecutor.actions.count == 1)
+        await resumable.resume(target: Self.target)
+        #expect(resumable.phase == .stopped)
+        #expect(resumeExecutor.actions.count == 2)
+        #expect(resumable.log.contains { $0.kind == .user && $0.text == "Continue" })
+        await resumable.resume(target: Self.target)
+        #expect(resumable.phase == .finished("Finished after resuming."))
+        #expect(!resumable.canResume)
 
         let nonVision = ChatTarget(url: Self.target.url, model: "test/text", acceptsImages: false,
                                    effort: "", context: 8192, apiKey: nil)
@@ -252,6 +278,111 @@ struct ComputerUseTests {
                                            maxSteps: 2, settleDelay: .zero)
         await secondStore.run(task: "Try", target: nonVision)
         #expect(secondStore.phase == .failed("The model running can’t see screenshots. Start a vision model for Computer Use."))
+    }
+
+    @Test func transientModelFailuresRetryAndPermanentOnesDoNot() async throws {
+        let flaky = FlakyClient(failures: [ComputerUseError(message: "busy", retryable: true)],
+                                reply: ComputerModelReply(text: "", reasoning: "", toolCalls: [
+                                    ComputerToolCall(id: "d", name: "done", arguments: #"{"summary":"Retried."}"#)
+                                ], finishReason: "tool_calls"))
+        let store = ComputerUseStore(capture: FakeCapture([Self.screen("first")]),
+                                     executor: FakeExecutor(), client: flaky,
+                                     permissions: PermissionBox().permissions(), maxSteps: 2, settleDelay: .zero)
+        await store.run(task: "Try", target: Self.target)
+        #expect(store.phase == .finished("Retried."))
+        #expect(flaky.attempts == 2)
+
+        let broken = FlakyClient(failures: [ComputerUseError(message: "bad request")],
+                                 reply: ComputerModelReply(text: "", reasoning: "", toolCalls: [], finishReason: "stop"))
+        let failing = ComputerUseStore(capture: FakeCapture([Self.screen("first")]),
+                                       executor: FakeExecutor(), client: broken,
+                                       permissions: PermissionBox().permissions(), maxSteps: 2, settleDelay: .zero)
+        await failing.run(task: "Try", target: Self.target)
+        #expect(failing.phase == .failed("bad request"))
+        #expect(broken.attempts == 1)
+    }
+
+    @Test func refusedShortcutsNeverReachTheExecutor() async throws {
+        let executor = FakeExecutor()
+        let client = FakeClient([
+            ComputerModelReply(text: "", reasoning: "", toolCalls: [
+                ComputerToolCall(id: "q", name: "hotkey", arguments: #"{"keys":"cmd+q"}"#)
+            ], finishReason: "tool_calls"),
+            ComputerModelReply(text: "", reasoning: "", toolCalls: [
+                ComputerToolCall(id: "d", name: "done", arguments: #"{"summary":"Gave up."}"#)
+            ], finishReason: "tool_calls"),
+        ])
+        let store = ComputerUseStore(capture: FakeCapture([Self.screen("first")]),
+                                     executor: executor, client: client,
+                                     permissions: PermissionBox().permissions(), maxSteps: 3, settleDelay: .zero)
+        await store.run(task: "Quit it", target: Self.target)
+        #expect(executor.actions.isEmpty)
+        #expect(store.phase == .finished("Gave up."))
+        #expect(store.log.contains { $0.kind == .error && $0.text.contains("⌘Q") })
+    }
+
+    @Test func fingerprintsTellWhetherTheScreenChanged() {
+        let a: [UInt8] = [10, 20, 30, 40]
+        #expect(CapturedScreen.difference(a, a) == 0)
+        #expect(CapturedScreen.difference(a, [10, 20, 30, 41]) < 0.01)
+        #expect(CapturedScreen.difference(a, [200, 200, 200, 200]) > 0.5)
+        #expect(CapturedScreen.difference(a, []) == 1)
+    }
+
+    @Test func anUnchangedScreenIsReportedAfterAnAction() async throws {
+        let before = CapturedScreen(imageData: Data("first".utf8), mimeType: "image/png",
+                                    geometry: Self.geometry, fingerprint: [10, 10, 10, 10])
+        let after = CapturedScreen(imageData: Data("second".utf8), mimeType: "image/png",
+                                   geometry: Self.geometry, fingerprint: [11, 10, 11, 10])
+        let client = FakeClient([
+            ComputerModelReply(text: "", reasoning: "", toolCalls: [
+                ComputerToolCall(id: "c", name: "click", arguments: #"{"x":5,"y":6}"#)
+            ], finishReason: "tool_calls"),
+            ComputerModelReply(text: "", reasoning: "", toolCalls: [
+                ComputerToolCall(id: "d", name: "done", arguments: #"{"summary":"Tried."}"#)
+            ], finishReason: "tool_calls"),
+        ])
+        let store = ComputerUseStore(capture: FakeCapture([before, after]), executor: FakeExecutor(),
+                                     client: client, permissions: PermissionBox().permissions(),
+                                     maxSteps: 3, settleDelay: .zero)
+        await store.run(task: "Click it", target: Self.target)
+        let tool = try #require(client.received[1].last { $0.role == "tool" })
+        guard case .textAndImage(let text, _) = tool.content else {
+            Issue.record("The tool result should carry the screenshot.")
+            return
+        }
+        #expect(text.contains("The screen looks unchanged"))
+    }
+
+    @Test func theSameActionThreeTimesIsRefused() async throws {
+        let repeatClick = ComputerModelReply(text: "", reasoning: "", toolCalls: [
+            ComputerToolCall(id: "c1", name: "click", arguments: #"{"x":5,"y":6}"#)
+        ], finishReason: "tool_calls")
+        let done = ComputerModelReply(text: "", reasoning: "", toolCalls: [
+            ComputerToolCall(id: "d", name: "done", arguments: #"{"summary":"Stuck."}"#)
+        ], finishReason: "tool_calls")
+        let client = FakeClient([repeatClick, repeatClick, repeatClick, done])
+        let executor = FakeExecutor()
+        let store = ComputerUseStore(capture: FakeCapture([Self.screen("first")]), executor: executor,
+                                     client: client, permissions: PermissionBox().permissions(),
+                                     maxSteps: 5, settleDelay: .zero)
+        await store.run(task: "Click forever", target: Self.target)
+        #expect(executor.actions.count == 2)
+        #expect(store.log.contains { $0.text.contains("already tried this exact action") })
+        #expect(store.phase == .finished("Stuck."))
+    }
+
+    @Test func typeIntoAndReadUIParseAndExecute() async throws {
+        let into = try ComputerAction(name: "type_into", arguments: #"{"x":3,"y":4,"text":"hello"}"#)
+        #expect(into == .typeInto(x: 3, y: 4, text: "hello"))
+        #expect(try ComputerAction(name: "read_ui", arguments: "{}") == .readUI)
+        // A model may send the shortcut as an array of its parts.
+        #expect(try ComputerAction(name: "hotkey", arguments: #"{"keys":["cmd","space"]}"#) == .hotkey("cmd+space"))
+        #expect(try ComputerAction(name: "hotkey", arguments: #"{"keys":"cmd+space"}"#) == .hotkey("cmd+space"))
+        // A model may also send the array as text: [\"cmd\", \"l\"].
+        #expect(try ComputerKeys.shortcut("[\"cmd\", \"l\"]") == ComputerKeys.shortcut("cmd+l"))
+        #expect(SystemActionExecutor.interfaceLine(role: "AXButton", label: "Save", x: 10, y: 20, width: 30, height: 12)
+            == "Button “Save” at (10, 20) size 30×12")
     }
 
     @Test func clientRequestCarriesKeyAndEndpoint() throws {
@@ -289,6 +420,14 @@ struct ComputerUseTests {
         await task.value
         #expect(store.phase == .stopped)
         #expect(store.log.contains { $0.kind == .result } == false)
+    }
+
+    @Test func startingWithoutAModelSaysSoInTheLog() async throws {
+        let (state, folder) = AppState.forTests()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        state.startComputerUse("Open Safari")
+        #expect(state.computerUse.log.last?.kind == .error)
+        #expect(state.computerUse.log.last?.text.contains("Start a model first") == true)
     }
 
     @Test func overlayViewRendersPermissionsAndCommand() async throws {
@@ -352,6 +491,24 @@ private final class FakeClient: ComputerUseModelClient {
             throw ComputerUseError(message: "No more fake replies.")
         }
         return replies.removeFirst()
+    }
+}
+
+@MainActor
+private final class FlakyClient: ComputerUseModelClient {
+    private var failures: [ComputerUseError]
+    private let reply: ComputerModelReply
+    private(set) var attempts = 0
+
+    init(failures: [ComputerUseError], reply: ComputerModelReply) {
+        self.failures = failures
+        self.reply = reply
+    }
+
+    func complete(messages: [ComputerMessage], target: ChatTarget) async throws -> ComputerModelReply {
+        attempts += 1
+        if !failures.isEmpty { throw failures.removeFirst() }
+        return reply
     }
 }
 

@@ -9,6 +9,7 @@ struct ComputerUseView: View {
     @Environment(AppState.self) private var state
     @Bindable var store: ComputerUseStore
     @State private var bubble: Bubble?
+    @State private var showsLog = false
 
     private struct Bubble: Equatable {
         let id = UUID()
@@ -42,21 +43,38 @@ struct ComputerUseView: View {
                 micButton
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(8)
+                if store.isRunning {
+                    Text("Esc twice to stop")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .allowsHitTesting(false)
+                }
                 // ⌘↩ runs typed text: a shortcut button, which AppKit intercepts before the
                 // text editor sees the key.
                 Button("") { runTyped() }
                     .keyboardShortcut(.return, modifiers: .command)
                     .frame(width: 0, height: 0)
                     .opacity(0)
-                    .disabled(!canRun || store.isRunning || state.dictation.isActive)
-                    .accessibilityHidden(true)
+                    .disabled((!canRun && !store.canResume) || store.isRunning || state.dictation.isActive)
+                    .accessibilityLabel("Run Task")
             }
-            if let bubble {
+            if showsLog, !store.log.isEmpty {
+                logList
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else if let bubble {
                 messageBubble(bubble)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .onTapGesture {
+                        withAnimation(.easeOut(duration: 0.2)) { showsLog = true }
+                    }
+                    .help("Show the Whole Log")
             }
         }
-        .background(WindowSizingView(bubblePresent: bubble != nil, permissionsReady: store.permissions.isReady))
+        .background(WindowSizingView(bubblePresent: bubble != nil || showsLog,
+                                     permissionsReady: store.permissions.isReady))
         .onAppear { store.refreshPermissions() }
         .task {
             while !Task.isCancelled {
@@ -72,11 +90,21 @@ struct ComputerUseView: View {
                 bubble = Bubble(kind: entry.kind, text: entry.text)
             }
         }
-        .task(id: bubble?.id.uuidString ?? "") {
-            guard let shown = bubble else { return }
+        .task(id: "\(bubble?.id.uuidString ?? ""):\(showsLog)") {
+            guard let shown = bubble, !showsLog else { return }
             try? await Task.sleep(for: .seconds(5))
-            if bubble?.id == shown.id {
+            if bubble?.id == shown.id, !showsLog {
                 withAnimation(.easeIn(duration: 0.4)) { bubble = nil }
+            }
+        }
+        .onChange(of: store.isRunning) {
+            if store.isRunning {
+                showsLog = false
+                // While an agent runs, its posted keystrokes must reach the other app, so
+                // Splash gives up the focus; it takes it back when the run ends.
+                NSApp.deactivate()
+            } else {
+                NSApp.activate()
             }
         }
     }
@@ -102,6 +130,35 @@ struct ComputerUseView: View {
         .padding(8)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator) }
+    }
+
+    /// Every log entry, shown while the bubble is expanded and closed by tapping it.
+    private var logList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(store.log) { entry in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(entry.kind.rawValue.capitalized)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 54, alignment: .leading)
+                        Text(entry.text)
+                            .font(.caption)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(10)
+        }
+        .frame(maxHeight: 160)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.separator) }
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+        .onTapGesture {
+            withAnimation(.easeIn(duration: 0.2)) { showsLog = false }
+        }
+        .help("Hide the Log")
     }
 
     /// A model's message, shown on its own and fading away after a few seconds.
@@ -200,15 +257,23 @@ struct ComputerUseView: View {
             && !state.audioMode
     }
 
-    /// Runs the typed task (⌘↩); dictation is not running then.
+    /// Runs the typed task (⌘↩), or continues the session stopped at the step limit; dictation
+    /// is not running then.
     private func runTyped() {
-        guard canRun, !store.isRunning, !state.dictation.isActive else { return }
+        guard !store.isRunning, !state.dictation.isActive else { return }
+        if store.canResume {
+            state.resumeComputerUse()
+            return
+        }
+        guard canRun else { return }
         state.startComputerUse(store.command)
     }
 
-    /// Runs the dictated task once its text is in the area.
+    /// Runs the dictated task once its text is in the area; starting says why when it can't.
     private func runDictated() {
-        guard canRun, !store.isRunning else { return }
+        guard !store.isRunning,
+              !store.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
         state.startComputerUse(store.command)
     }
 
@@ -293,9 +358,10 @@ private struct WindowSizingView: NSViewRepresentable {
     }
 }
 
-/// Owns the floating Computer Use panel. Opening it hides the app's regular windows and
-/// deactivates Splash so the agent acts on the user's other apps; closing it restores them.
-/// The toolbar button, the menu-bar panel and ⌘⇧U all toggle it.
+/// Owns the floating Computer Use panel. Opening it hides the app's regular windows; while a
+/// task runs Splash gives up the focus so the agent's keystrokes reach the other apps, and it
+/// takes it back after. Closing the panel restores the windows. The toolbar button, the
+/// menu-bar panel and ⌘⇧U all toggle it.
 @MainActor
 final class ComputerUsePanelController {
     static let shared = ComputerUsePanelController()
@@ -451,7 +517,6 @@ final class ComputerUsePanelController {
                 placed = true
             }
             panel.orderFrontRegardless()
-            NSApp.deactivate()
         }
         state.showsComputerUsePanel = true
         state.computerUse.refreshPermissions()
