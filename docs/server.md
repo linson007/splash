@@ -32,8 +32,11 @@ releases, are no longer loaded ([Splash packages](models.md#splash-packages)). P
 repositories need no login; private or gated ones need `HF_TOKEN` or `hf auth login`, and a gated
 one its terms accepted on its Hub page. A model's files download one at a time
 over Xet, Hugging Face's storage, which fetches each over many connections; a
-Xet download that fails, as when Hugging Face answers 429 Too Many Requests,
-starts again over HTTPS from the files it finished. Ctrl+C
+Xet download that fails or spends 30 seconds transferring and reconstructing
+less than 1 MB/s retries over HTTPS, four files at a time, when the files
+fit the Hub's HTTPS limit. The retry counts complete files already cached.
+It restarts the unfinished file because the Hub writes each attempt to a
+different temporary file. Ctrl+C
 stops serving, and a second Ctrl+C stops the engine at once; stop before
 upgrading.
 
@@ -162,6 +165,9 @@ where they cannot be written; once a server is ready, a record it cannot
 write is a warning in its log, and it serves on.
 
 ### Console
+
+Status and request lines start with the local date, time and UTC offset,
+for example `2026-11-21T23:59:59+0530`.
 
 The server writes its console lines, its engine's and Python's tracebacks
 from one thread, in the order they come, so that a log of both streams, as
@@ -1560,6 +1566,12 @@ or why long requests keep their KV in memory.
 
 ## Model storage
 
+`splash list` prints each installed model ID (including its GGUF variant)
+and target commit or `local` once, sorted by ID and revision. It checks
+the recorded files in this installation's models directory without starting
+a server or contacting the Hub. It skips broken installations and does not
+scan the Hugging Face cache for other downloads.
+
 Allow space for the target and BF16 draft downloads: up to about 21 GB for the
 Qwen3.8-27B 4-bit examples, 24 GB for Qwen3.6-35B-A3B, and 37 GB for
 `unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M`, the desktop app's recommended model
@@ -1975,6 +1987,18 @@ output limit ended inside their thinking (`thinking_open_at_length`). A model
 such as Inkling 2 can return to thinking after emitting text. The Done line
 marks these two conditions independently with `strict thinking` and `thinking
 open at length`. The server does not count suppressed stop tokens.
+
+## Count tokens
+
+With a server running, `splash tokenize AGENTS.md` prints the file's token
+count. Omit the filename or use `-` to read standard input. For example,
+`printf 'hello' | splash tokenize --port 8001` counts five characters of
+input without a trailing newline. The command sends UTF-8 text, preserving
+line endings, to the local server's [`/tokenize`](api.md) endpoint. It uses
+the loaded tokenizer without a chat template or added special tokens.
+Special-token strings in the input are recognized. The command respects
+`SPLASH_PORT` and `SPLASH_API_KEY` and reads up to 128 MiB of input.
+The server's request size limit applies to the encoded JSON.
 
 ## Agent launchers
 
