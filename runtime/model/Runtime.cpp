@@ -2655,6 +2655,7 @@ struct Runtime::Impl {
     const uint32_t lanes = step.lanes;
     const TargetArena &target = decodeArena->target();
     QwenTargetPrefillBuffers buffers = targetBuffers(target, 0);
+    buffers.transient = decodeArena->beforeHead();
     buffers.linearScratch = decodeArena->linearScratch();
     buffers.denseGateScratch = decodeArena->gateScratch();
     buffers.ropeInverseFrequencies = prefillArena->get(PrefillTensor::TargetInverseFrequencies);

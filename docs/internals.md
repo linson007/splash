@@ -2206,7 +2206,11 @@ code errs evenly within half a scale, and the heads' errors are taken for
 independent, although they share the key's. So the bitmap can differ from the
 bf16 scores' own: on 128K prompts one row in 3,000 to 11,000 swaps one of its
 512 blocks for another near the threshold, mostly where two scores tie to fp32's
-last bits. Both values of `--activations` take this path. A verify step with a
+last bits. Both values of `--activations` take this path. During verification
+the indexer stores scores in the logits buffer after draft selection and
+before the target head writes its logits. The arena reserves the larger
+of the two sizes and keeps logits rows at their vocabulary width.
+A verify step with a
 lane past 128K tokens shares each row's reads out over two to eight threadgroups
 (`BlockIndexer::kShardedSelectBlocks`), through a scratch that a start holds
 only where its context reaches that length. The pending keys,
@@ -3501,9 +3505,10 @@ run can spill, a Resident lane, decoding or between the commands of its
 prefill, whose own KV growth the engine's limit refuses converts itself to
 Spill when its eligible pages (`Cache::convertiblePages`) times a Full page
 less an Index page, less the first lane's hot block floor
-(`Model::hotFloorBytes`), cover the missing bytes: about 62K tokens on
-Qwen3.8-Flash-Next. It needs the SSD cache's quota for its pages and a free
-page in the Index runway, an extent kept while spilling is possible
+(`Model::hotFloorBytes`), cover the missing bytes. In INT8 the first
+1,024 eligible pages cover the floor alone. It needs the SSD cache's quota
+for its pages and a free page in the Index runway, an extent kept while
+spilling is possible
 (`Engine::spillLanded`). The conversion's take then releases its pages as a
 Spill lane's (below, `Engine::EngineVictims::take`): at once those whose copies
 landed, a chain it restored or the copies written ahead, so the lane runs in
@@ -3603,9 +3608,13 @@ refusal, 42 of 147 image prompts that complete failed in a test, and 8 more of
 5,290 requests in random conversations whose memory limit moves.
 
 **Hot block cache** (`HotBlocksPool`, `runtime/model/ModelPools.hpp`). The
-floor, 8,192 slots a layer for each decoding lane that holds one and 4,096 more,
-in whole extents, is taken all or none as a lane holding Index pages decodes
-(`KvBlockCache::reserveLane`). The cache grows toward `--sparse-kv-memory` only
+floor covers every lane's 16 rows of 512 complete blocks per layer.
+A row's partial block stays on a Full page. Each lane holding Index pages
+reserves its floor in whole extents, all or none (`KvBlockCache::reserveLane`).
+The automatic target keeps 4,096 extra slots per layer for reuse when
+they fit beside one lane. It can grow into staging memory up to all
+lanes' floors plus those shared slots. The automatic expert store can
+borrow the idle space reserved for reuse. The cache grows toward its target only
 while a lane holds a floor, and is a rebuilt cache while no lane reads above the
 floor (`KvBlockCache::readsAboveFloor`). A lane's floor is no unit any claim
 takes: it goes only with its lane (`KvBlockCache::releaseLane`).

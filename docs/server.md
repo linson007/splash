@@ -236,7 +236,7 @@ paths for `--model-dir`, `--draft-model`, `--mmproj`, `--lora` and
 | `--ple-file-cache` | `auto` | A streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B), MLX or GGUF: `on` reads its rows through the macOS file cache while macOS reports normal memory pressure, `auto` only a table with separate code, scale and bias planes on a Mac of 48 GB or more, while its file cache is also above its floor, and as `off` otherwise, so that a row read before, by this server or an earlier one, is a copy of its kept pages instead of SSD reads (three a row of an MLX checkpoint, one of a GGUF); the pages are outside `--max-memory`, macOS takes them back as other file pages, and they are dropped under memory pressure. `off` reads every row uncached. See [PLE table streaming](#ple-table-streaming). |
 | `--expert-memory` | Auto | MoE targets: the memory routed experts keep, e.g. `16G`; they stream through a store of exactly this size, which neither grows nor gives memory back, and read the other experts from the SSD when a step routes them; a size that holds every expert, or `off`, loads them all. Auto loads them all where memory holds them, else gives them what the context leaves, given back down to their floor while requests need it. See [streamed experts](#streamed-experts). |
 | `--expert-file-cache` | `off` | Streamed routed experts (a MoE target under `--expert-memory` auto or a size): `on` reads the experts a decode step waits for through the macOS file cache while macOS reports normal memory pressure, so that an expert read before, by this server or an earlier one, is a copy of its kept pages instead of an SSD read; read-ahead and prefill read uncached, as with `off`. The pages are outside `--max-memory`, can approach the size of the expert files, macOS takes them back as other file pages, and they are dropped under memory pressure. A read that finds no page can take longer than an uncached one. See [streamed experts](#streamed-experts). |
-| `--sparse-kv-memory` | Auto | Qwen3.8-Flash-Next and Qwen4-35B-A3B: memory for the KV blocks read back from the SSD for requests whose KV is there, e.g. `1200M`; never below its floor; auto takes the memory the history staging already sets aside. See [KV on the SSD](#kv-on-the-ssd). |
+| `--sparse-kv-memory` | Auto | Qwen3.8-Flash-Next and Qwen4-35B-A3B: memory for the KV blocks read back from the SSD for requests whose KV is there, e.g. `1200M`; never below its floor; auto uses history staging memory and allows 8 extra rows for reuse when they fit. See [KV on the SSD](#kv-on-the-ssd). |
 | `--idle-release` | `10m` | Time without a request before the engine unwires its memory and frees the weights, its steps' scratch and the prefix cache's memory, writing the cache to the SSD cache first; the next request restores the weights and the scratch and reads back what it reuses. Without the SSD cache, or where it takes no more writes, the cache is dropped and the next turn prefills it again. `off` keeps all of it, though `POST /v1/memory/release` still frees the weights, the scratch and the cache. The state buffers a burst of requests leaves idle go back after 10 s without a request, whatever this is set to ([memory rules](internals.md#memory-rules)). See [weight loading](internals.md#weight-loading). |
 | `--max-cache-disk` | `auto` | SSD quota for cached KV pages and states: `auto` follows the volume, a quarter of its free space beyond a floor of 10 GiB (5% of a volume under 200 GiB), at most 32 GiB; a size such as `16G` is held as given while the volume keeps that floor; `0` turns the cache off. Kept for the session, or across restarts with `--persistent-cache`. See [SSD cache](#ssd-cache). |
 | `--max-cache-disk-writes` | `0` (no limit) | The most the SSD cache writes a day, e.g. `200G`. See [SSD cache](#ssd-cache). |
@@ -1561,9 +1561,9 @@ what memory holds, as a dense target's is.
 - A request in memory whose KV cannot grow, in decode or in prefill, spills
   from then on rather than yield its lane or fail, where that covers what it
   lacks: what spilling the pages only it holds frees, past its first 2,048
-  tokens and its last 64 pages, less the hot block cache's floor its
-  decode's reads need (585 MiB), which takes a request of about 62K tokens
-  or more. Its pages whose copies have landed, as a prefix restored from the
+  tokens and its last 64 pages, less the hot block cache's floor for
+  one decoding request. In INT8 that floor alone takes the memory of
+  32,768 tokens of K/V. Its pages whose copies have landed, as a prefix restored from the
   SSD cache or copied ahead has them, give back the memory it lacks at once,
   as below, so it misses no step; it waits only while the copies it starts
   land, its growth then giving back the memory of those it lacks, and a
@@ -1608,20 +1608,20 @@ what memory holds, as a dense target's is.
   selected blocks not in memory into one hot block cache that all requests
   share, a page's in one read from its first missed block to its last on the
   32 SSD readers, and attends them there.
-  The cache holds at least, for n decoding requests, the blocks each
-  request's 16 rows select and 8 rows' more, 12,288 blocks a layer (585 MiB)
-  for one, taken
-  whole as a request some of whose pages gave their memory back starts decoding,
-  by the same release as its first pages give memory back, whichever request's
-  claim it was for; its target is, under auto, the readers' memory the history
-  staging below sets aside, up to the most its lanes' floors take, as it holds
-  nothing from the stores there, and `--sparse-kv-memory` sets it; toward it it
-  grows only while a request holds a floor. A decoding request's floor goes only
-  with the request. While no request reads above the floor, the cache's memory,
-  up to 1,755 MiB after the last spilling request ends, is among the first to go
-  when memory is short, as a cache the model rebuilds. It shares the readers'
-  memory with the history staging below, which the plan sets aside the larger
-  of, so a target within the staging takes nothing from the expert store.
+  Each decoding request with pages to read back reserves room for all
+  16 rows' selections, up to 8,192 blocks per layer. In INT8 this floor
+  takes 325 MiB on Qwen4-35B-A3B and 390 MiB on Qwen3.8-Flash-Next.
+  The request takes its floor when it starts decoding or first gives
+  pages back during decode, and keeps it until the request ends.
+  While any request holds a floor, the cache can grow toward its target.
+  Auto targets another 8 rows of blocks for reuse when they fit beside
+  one lane. It can use the memory reserved for history staging below,
+  up to all lanes' floors plus those 8 shared rows. Under pressure it
+  can hold fewer blocks between steps and may read more from the SSD.
+  `--sparse-kv-memory` sets the target explicitly. The plan reserves the
+  larger of the target and staging, so a target within staging takes
+  nothing from the expert store. Once no request reads above the floor,
+  the extra memory is among the first to go when memory is short.
 - A prefill streams each attention layer's history from the SSD cache into
   staging, a layer's pages read whole (36 KiB each) while the previous layer
   runs. A second buffer, which lets the next layer's reads overlap this
